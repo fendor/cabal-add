@@ -1,3 +1,4 @@
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
@@ -61,8 +62,22 @@ import Distribution.PackageDescription.Parsec (
 import Distribution.Parsec (
   Position (..),
   eitherParsec,
+#if MIN_VERSION_Cabal_syntax(3,17,0)
+  showPErrorWithSource,
+#else
   showPError,
+#endif
  )
+
+#if MIN_VERSION_Cabal_syntax(3,17,0)
+import Distribution.Parsec.Source (
+  CabalFileSource(..),
+  renderCabalFileSource,
+ )
+import Distribution.Fields.ParseResult (
+  withSource
+ )
+#endif
 import Distribution.Simple.BuildTarget (
   BuildTarget (BuildTargetComponent),
   readUserBuildTargets,
@@ -227,14 +242,24 @@ parseCabalFile fileName contents = do
       | any isSection fs -> pure fs
       | otherwise -> errorWithCtx legacyErr
 
-  packDescr <- case snd $ runParseResult $ parseGenericPackageDescription contents of
+  packDescr <- case snd $ runParseResult $
+#if MIN_VERSION_Cabal_syntax(3,17,0)
+      withSource (PCabalFile (fileName, contents)) $
+#endif
+      parseGenericPackageDescription contents of
     Left (_, err) ->
+#if MIN_VERSION_Cabal_syntax(3,17,0)
+      errorWithCtx $ L.unlines $ map (showPErrorWithSource . fmap renderCabalFileSource) $ NE.toList err
+#else
       errorWithCtx $ L.unlines $ map (showPError fileName) $ NE.toList err
+#endif
     Right GenericPackageDescription {packageDescription = PackageDescription {specVersion = CabalSpecV1_0}} ->
       errorWithCtx legacyErr
     Right pd -> pure pd
 
   pure (fields, packDescr)
+
+
 
 readBuildTarget :: PackageDescription -> String -> Maybe ComponentName
 readBuildTarget pkg targetStr =
